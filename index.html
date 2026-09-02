@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Simulasi 3D Alur Kerja RAM</title>
+    <link
+      rel="stylesheet"
+      href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/4.1.1/animate.min.css"
+    />
+    <style>
+      body {
+        margin: 0;
+        overflow: hidden;
+        background-color: #008136;
+        font-family: sans-serif;
+      }
+      #info {
+        position: absolute;
+        top: 20px;
+        left: 50%;
+        transform: translateX(-50%);
+        color: #ffffff;
+        text-align: center;
+        background: rgba(0, 0, 0, 0.75);
+        padding: 12px 24px;
+        border-radius: 8px;
+        border: 1px solid #333;
+        pointer-events: none;
+        z-index: 10;
+      }
+      h1 {
+        margin: 0 0 5px 0;
+        font-size: 18px;
+        color: #00d2ff;
+      }
+      p {
+        margin: 0;
+        font-size: 12px;
+        color: #ccc;
+      }
+      #popup-modal {
+        display: none;
+        position: absolute;
+        top: 30%;
+        left: 4%;
+        transform: translate(-50%, -50%);
+        width: 320px;
+        background: rgba(15, 23, 42, 0.95);
+        border: 1px solid #00d2ff;
+        border-radius: 12px;
+        padding: 20px;
+        color: white;
+        box-shadow: 0 10px 25px rgba(0, 247, 255, 0.329);
+        z-index: 100;
+      }
+      #popup-title {
+        margin: 0 0 10px 0;
+        font-size: 20px;
+        color: #00d2ff;
+      }
+      #popup-divider {
+        height: 1px;
+        background-color: #00d2ff;
+        border: none;
+        margin-bottom: 12px;
+      }
+      #popup-desc {
+        font-size: 14px;
+        line-height: 1.5;
+        color: #e2e8f0;
+        margin-bottom: 20px;
+      }
+      #popup-close {
+        background: #00d2ff;
+        color: #0f172a;
+        border: none;
+        padding: 8px 16px;
+        border-radius: 6px;
+        font-weight: bold;
+        cursor: pointer;
+        width: 100%;
+      }
+      #popup-close:hover {
+        background: #38bdf8;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="popup-modal">
+      <h2 id="popup-title">Judul Komponen</h2>
+      <hr id="popup-divider" />
+      <p id="popup-desc">Deskripsi komponen akan muncul di sini.</p>
+      <button id="popup-close">Tutup</button>
+    </div>
+    <div id="info">
+      <h1>Visualisasi 3D: Alur Kerja RAM</h1>
+      <p>
+        Data berpindah: <b>Storage (Kiri)</b> ➔ <b>RAM (Tengah)</b> ⇄
+        <b>CPU (Kanan)</b>
+      </p>
+      <p><small>*Klik & drag mouse untuk memutar kamera</small></p>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+    <script>
+      window.addEventListener("DOMContentLoaded", () => {
+        const modal = document.getElementById("popup-modal");
+        const popupTitle = document.getElementById("popup-title");
+        const popupDesc = document.getElementById("popup-desc");
+        const closeBtn = document.getElementById("popup-close");
+
+        const renderPopup = (Title, Desc, callback) => {
+          popupTitle.innerText = Title;
+          popupDesc.innerText = Desc;
+          modal.style.display = "block";
+          modal.classList.add("animate__animated");
+          modal.classList.add("animate__fadeInUp");
+        };
+        
+        closeBtn.addEventListener("click", (e) => {
+          e.preventDefault();
+          modal.style.display = "none";
+        });
+
+        const scene = new THREE.Scene();
+        const raycaster = new THREE.Raycaster();
+        const mouse = new THREE.Vector2();
+        const camera = new THREE.PerspectiveCamera(
+          60,
+          window.innerWidth / window.innerHeight,
+          0.1,
+          1000,
+        );
+        camera.position.set(0, 6, 14);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        document.body.appendChild(renderer.domElement);
+
+        // OrbitControls
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+
+        // 2. Pencahayaan
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+        scene.add(ambientLight);
+
+        const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+        dirLight.position.set(10, 20, 10);
+        scene.add(dirLight);
+
+        const gridHelper = new THREE.Mesh(
+          new THREE.BoxGeometry(30, 0.5, 10),
+          new THREE.MeshStandardMaterial({ color: "#202038", roughness: 0.3 }),
+        );
+        gridHelper.position.y = -2;
+        scene.add(gridHelper);
+
+        // 3. Label Teks
+        function createLabel(text, color) {
+          const canvas = document.createElement("canvas");
+          const ctx = canvas.getContext("2d");
+          canvas.width = 256;
+          canvas.height = 64;
+          ctx.fillStyle = color;
+          ctx.font = "Bold 32px Sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillText(text, 128, 40);
+
+          const texture = new THREE.CanvasTexture(canvas);
+          const spriteMaterial = new THREE.SpriteMaterial({ map: texture });
+          const sprite = new THREE.Sprite(spriteMaterial);
+          sprite.scale.set(4, 1, 1);
+          return sprite;
+        }
+
+        // 4. Komponen Storage (Kiri)
+        const storageMesh = new THREE.Mesh(
+          new THREE.BoxGeometry(5, 3.8, 1),
+          new THREE.MeshStandardMaterial({ color: "#008136", roughness: 0.3 }),
+        );
+        storageMesh.position.set(-7, 0, 0);
+        scene.add(storageMesh);
+
+        const labelStorage = createLabel("STORAGE", "#008136");
+        labelStorage.position.set(-6, 2.5, 0);
+        scene.add(labelStorage);
+
+        // 5. Komponen RAM (Tengah)
+        const ramMesh = new THREE.Mesh(
+          new THREE.BoxGeometry(3.9, 1.5, 0.5),
+          new THREE.MeshStandardMaterial({ color: "#014404", roughness: 0.3 }),
+        );
+        ramMesh.position.set(0, 0, 0);
+        scene.add(ramMesh);
+
+        const kuningan = new THREE.Mesh(
+          new THREE.BoxGeometry(3.5, 2, 0.1),
+          new THREE.MeshStandardMaterial({ color: 0xffff00, roughness: 0.3 }),
+        );
+
+        kuningan.position.set(0, -1, 0);
+        scene.add(kuningan);
+
+        const labelRam = createLabel("RAM", "#2ecc71");
+        labelRam.position.set(0, 1.5, 0);
+        scene.add(labelRam);
+
+        // 6. Komponen CPU (Kanan)
+        const cpuMesh = new THREE.Mesh(
+          new THREE.BoxGeometry(2, 0.4, 2),
+          new THREE.MeshStandardMaterial({ color: "#00000", roughness: 0.3 }),
+        );
+        cpuMesh.position.set(6, 0, 0);
+        scene.add(cpuMesh);
+
+        const pinCpuMesh = new THREE.Mesh(
+          new THREE.BoxGeometry(2.5, 2, 2.5),
+          new THREE.MeshStandardMaterial({ color: "gray", roughness: 0.3 }),
+        );
+        pinCpuMesh.position.set(6, -1, 0);
+        scene.add(pinCpuMesh);
+
+        const labelCpu = createLabel("CPU", "#3498db");
+        labelCpu.position.set(6, 1.5, 0);
+        scene.add(labelCpu);
+
+        // 7. Garis Jalur Data
+        function createLine(startPos, endPos) {
+          const geometry = new THREE.BufferGeometry().setFromPoints([
+            startPos,
+            endPos,
+          ]);
+          const material = new THREE.LineBasicMaterial({ color: 0x666666 });
+          return new THREE.Line(geometry, material);
+        }
+        scene.add(
+          createLine(new THREE.Vector3(-6, 0, 0), new THREE.Vector3(0, 0, 0)),
+        );
+        scene.add(
+          createLine(new THREE.Vector3(0, 0, 0), new THREE.Vector3(6, 0, 0)),
+        );
+
+        const data1 = new THREE.Mesh(
+          new THREE.SphereGeometry(0.25, 16, 16),
+          new THREE.MeshBasicMaterial({ color: 0xffeb3b }),
+        );
+        scene.add(data1);
+
+        const data2 = new THREE.Mesh(
+          new THREE.SphereGeometry(0.25, 16, 16),
+          new THREE.MeshBasicMaterial({ color: 0x00ffff }),
+        );
+        scene.add(data2);
+
+        let t1 = 0;
+        let t2 = 0;
+
+        const objectsToIntersect = [
+          storageMesh,
+          ramMesh,
+          cpuMesh,
+          pinCpuMesh,
+          kuningan,
+        ];
+
+        function animate() {
+          requestAnimationFrame(animate);
+
+          t1 += 0.008;
+          if (t1 > 1) t1 = 0;
+          data1.position.x = THREE.MathUtils.lerp(-6, 0, t1);
+
+          t2 += 0.03;
+          data2.position.x = 3 + Math.sin(t2) * 3;
+
+          controls.update();
+          renderer.render(scene, camera);
+        }
+
+        animate();
+
+        // Handling Resize Window
+        window.addEventListener("resize", () => {
+          camera.aspect = window.innerWidth / window.innerHeight;
+          camera.updateProjectionMatrix();
+          renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        let selectedObject = null;
+
+        window.addEventListener("mousemove", (event) => {
+          mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
+          mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+        });
+
+        window.addEventListener("click", () => {
+          raycaster.setFromCamera(mouse, camera);
+          const intersects = raycaster.intersectObjects(objectsToIntersect);
+
+          if (intersects.length >= 0) {
+            const newlyClickedObject = intersects[0].object;
+            selectedObject = newlyClickedObject;
+
+            if (selectedObject === ramMesh || selectedObject === kuningan) {
+              renderPopup(
+                "RAM (Random Acces Memory)",
+                "Menyimpan data dan instruksi aplikasi yang sedang dibuka/dijalankan secara sementara (volatile memory). Berperan sebagai meja kerja. RAM mengambil data dari Storage agar CPU bisa mengaksesnya dengan sangat cepat. Ketika aplikasi ditutup atau komputer dimatikan, ruang RAM akan dibersihkan kembali.",
+              );
+            } else if (selectedObject === storageMesh) {
+              renderPopup(
+                "Storage (Penyimpanan)",
+                "Tempat menyimpan seluruh berkas, sistem operasi, dan file instalasi aplikasi secara permanen (non-volatile memory). Berperan sebagai gudang utama. Data yang tersimpan di sini tidak akan hilang meskipun komputer dimatikan atau tidak dialiri listrik.",
+              );
+            } else if (
+              selectedObject === cpuMesh ||
+              selectedObject === pinCpuMesh
+            ) {
+              renderPopup(
+                "CPU (Central Processing Unit)",
+                "Mengeksekusi instruksi, melakukan perhitungan matematis, dan mengontrol seluruh alur logika sistem. Berperan sebagai otak utama komputer. CPU mengambil data dari RAM, mengolahnya secepat mungkin, lalu mengirimkan hasilnya kembali ke RAM atau komponen output lainnya.",
+              );
+            } else {
+              selectedObject = null;
+            }
+          } else {
+            if (selectedObject) {
+              selectedObject = null;
+            }
+          }
+        });
+      });
+    </script>
+  </body>
+</html>
